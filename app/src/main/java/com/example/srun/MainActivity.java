@@ -415,8 +415,8 @@ public class MainActivity extends AppCompatActivity implements SensorEventListen
         page.addView(text("Set a daily target", 32, Color.rgb(36, 53, 65), true));
         page.addView(text("Choose a pace that is challenging, but realistic.", 15, Color.rgb(111, 126, 136), false));
 
-        int suggested = preferences.getInt(ONBOARDING_GOAL_KEY, 5000);
-        if (suggested < MIN_GOAL) suggested = DEFAULT_GOAL;
+        int suggested = preferences.getInt(ONBOARDING_GOAL_KEY, calculateSuggestedStepGoal());
+        if (suggested < MIN_GOAL) suggested = calculateSuggestedStepGoal();
         final int suggestedGoal = suggested;
         LinearLayout goalCard = card(Color.WHITE, 22);
         goalCard.setElevation(dp(5));
@@ -428,6 +428,8 @@ public class MainActivity extends AppCompatActivity implements SensorEventListen
         goalValue.setGravity(Gravity.CENTER);
         goalCard.addView(goalValue);
         goalCard.addView(text("steps per day", 15, Color.rgb(111, 126, 136), true));
+        goalCard.addView(text(suggestedGoalReason(suggestedGoal),
+                12, Color.rgb(111, 126, 136), false));
         page.addView(goalCard);
 
         LinearLayout customRow = row(14);
@@ -1271,6 +1273,29 @@ public class MainActivity extends AppCompatActivity implements SensorEventListen
         profileGoalInput = field(String.valueOf(dailyGoal), InputType.TYPE_CLASS_NUMBER);
         profileGoalInput.setEnabled(false);
         card.addView(labeledField("Daily step goal", profileGoalInput));
+
+        LinearLayout suggestion = card(Color.rgb(240, 246, 242), 14);
+        suggestion.setElevation(0);
+        int suggestedGoal = calculateSuggestedStepGoal();
+        suggestion.addView(text("Personalized suggestion", 12, GREEN, true));
+        suggestion.addView(text(String.format(Locale.getDefault(), "%,d steps/day", suggestedGoal),
+                22, INK, true));
+        suggestion.addView(text("Based on age " + age + " • " + bmiCategory(),
+                12, MUTED, false));
+        Button useSuggestion = button("Use suggested goal", 0, Color.WHITE);
+        useSuggestion.setBackground(roundBackground(GREEN, GREEN, 12));
+        suggestion.addView(useSuggestion);
+        card.addView(suggestion);
+        useSuggestion.setOnClickListener(v -> {
+            int newSuggestedGoal = calculateSuggestedStepGoal();
+            dailyGoal = newSuggestedGoal;
+            profileGoalInput.setText(String.valueOf(newSuggestedGoal));
+            persistUser();
+            renderPage();
+            showSuccessDialog("Goal updated",
+                    "Your suggested goal is now "
+                            + String.format(Locale.getDefault(), "%,d steps per day.", newSuggestedGoal));
+        });
         card.addView(space(8));
 
         Button editProfile = button("Edit", 0, Color.WHITE);
@@ -1329,7 +1354,8 @@ public class MainActivity extends AppCompatActivity implements SensorEventListen
                 });
             }
             renderPage();
-            toast("Height, weight, age, and daily goal saved.");
+            showSuccessDialog("Profile saved",
+                    "Your height, weight, age, and daily step goal have been updated.");
         });
         card.addView(space(10));
         card.addView(text(SupabaseClient.isConfigured()
@@ -1338,42 +1364,6 @@ public class MainActivity extends AppCompatActivity implements SensorEventListen
                         : (accessToken.isEmpty() ? "Supabase configured" : "Cloud sync enabled"))
                 : "Offline preview — add Supabase credentials to sync", 12, MUTED, false));
         pageContent.addView(card);
-
-        LinearLayout sensorCard = card(SURFACE, 18);
-        sensorCard.setElevation(dp(5));
-        sensorCard.addView(text("Device permissions", 20, INK, true));
-        sensorCard.addView(text("Step counter sensor", 13, MUTED, true));
-
-        boolean sensorAvailable = stepSensor != null;
-        boolean sensorGranted = hasActivityPermission();
-        int sensorStatusColor = sensorAvailable && sensorGranted ? GREEN : CORAL;
-        TextView sensorStatus = text(sensorAvailable
-                ? (sensorGranted ? "Allowed — step tracking is active" : "Not allowed — tap below to enable")
-                : "Unavailable — this device has no step-counter sensor", 14, sensorStatusColor, true);
-        sensorCard.addView(sensorStatus);
-        String trackingStatus = preferences.getString("step_sensor_status", "");
-        if (!trackingStatus.isEmpty()) {
-            sensorCard.addView(text(trackingStatus, 12, MUTED, false));
-        }
-        long lastEvent = preferences.getLong("step_sensor_last_event", 0L);
-        if (lastEvent > 0) {
-            long secondsAgo = Math.max(0L, (System.currentTimeMillis() - lastEvent) / 1000L);
-            sensorCard.addView(text("Last sensor update: " + secondsAgo + " seconds ago",
-                    12, MUTED, false));
-        }
-
-        if (sensorAvailable) {
-            Button sensorPermission = button(sensorGranted ? "Sensor permission enabled" : "Allow sensor access",
-                    0, sensorGranted ? INK : Color.WHITE);
-            if (!sensorGranted) {
-                sensorPermission.setBackground(authGradient());
-            } else {
-                sensorPermission.setEnabled(false);
-            }
-            sensorCard.addView(sensorPermission);
-            sensorPermission.setOnClickListener(v -> requestActivityPermission());
-        }
-        pageContent.addView(sensorCard);
 
         LinearLayout bmiCard = card(SURFACE, 18);
         bmiCard.setElevation(dp(5));
@@ -1434,6 +1424,42 @@ public class MainActivity extends AppCompatActivity implements SensorEventListen
         });
         pageContent.addView(bmiCard);
 
+        LinearLayout sensorCard = card(SURFACE, 18);
+        sensorCard.setElevation(dp(5));
+        sensorCard.addView(text("Device permissions", 20, INK, true));
+        sensorCard.addView(text("Step counter sensor", 13, MUTED, true));
+
+        boolean sensorAvailable = stepSensor != null;
+        boolean sensorGranted = hasActivityPermission();
+        int sensorStatusColor = sensorAvailable && sensorGranted ? GREEN : CORAL;
+        TextView sensorStatus = text(sensorAvailable
+                ? (sensorGranted ? "Allowed — step tracking is active" : "Not allowed — tap below to enable")
+                : "Unavailable — this device has no step-counter sensor", 14, sensorStatusColor, true);
+        sensorCard.addView(sensorStatus);
+        String trackingStatus = preferences.getString("step_sensor_status", "");
+        if (!trackingStatus.isEmpty()) {
+            sensorCard.addView(text(trackingStatus, 12, MUTED, false));
+        }
+        long lastEvent = preferences.getLong("step_sensor_last_event", 0L);
+        if (lastEvent > 0) {
+            long secondsAgo = Math.max(0L, (System.currentTimeMillis() - lastEvent) / 1000L);
+            sensorCard.addView(text("Last sensor update: " + secondsAgo + " seconds ago",
+                    12, MUTED, false));
+        }
+
+        if (sensorAvailable) {
+            Button sensorPermission = button(sensorGranted ? "Sensor permission enabled" : "Allow sensor access",
+                    0, sensorGranted ? INK : Color.WHITE);
+            if (!sensorGranted) {
+                sensorPermission.setBackground(authGradient());
+            } else {
+                sensorPermission.setEnabled(false);
+            }
+            sensorCard.addView(sensorPermission);
+            sensorPermission.setOnClickListener(v -> requestActivityPermission());
+        }
+        pageContent.addView(sensorCard);
+
         Button logout = button("Sign out", 0, Color.WHITE);
         logout.setBackground(authGradient());
         pageContent.addView(logout);
@@ -1484,6 +1510,43 @@ public class MainActivity extends AppCompatActivity implements SensorEventListen
         container.setPadding(dp(28), dp(28), dp(28), dp(28));
         container.setBackgroundColor(Color.TRANSPARENT);
         container.addView(card, new FrameLayout.LayoutParams(-1, -2, Gravity.CENTER));
+        dialog.setContentView(container);
+        if (dialog.getWindow() != null) {
+            dialog.getWindow().setBackgroundDrawableResource(android.R.color.transparent);
+            dialog.getWindow().setLayout(-1, -1);
+        }
+        dialog.show();
+    }
+
+    private void showSuccessDialog(String title, String message) {
+        Dialog dialog = new Dialog(this);
+        dialog.requestWindowFeature(android.view.Window.FEATURE_NO_TITLE);
+        dialog.setCancelable(true);
+
+        LinearLayout card = card(SURFACE, 22);
+        card.setElevation(dp(14));
+        card.setGravity(Gravity.CENTER_HORIZONTAL);
+        card.setMinimumWidth(dp(300));
+
+        TextView check = text("✓", 26, Color.WHITE, true);
+        check.setGravity(Gravity.CENTER);
+        check.setBackground(roundBackground(GREEN, GREEN, 30));
+        card.addView(check, new LinearLayout.LayoutParams(dp(60), dp(60)));
+        card.addView(space(14));
+        card.addView(text(title, 21, INK, true));
+        card.addView(text(message, 14, MUTED, false));
+        card.addView(space(18));
+
+        Button done = button("Done", 0, Color.WHITE);
+        done.setBackground(roundBackground(GREEN, GREEN, 14));
+        done.setOnClickListener(v -> dialog.dismiss());
+        card.addView(done, new LinearLayout.LayoutParams(-1, dp(52)));
+
+        FrameLayout container = new FrameLayout(this);
+        container.setPadding(dp(28), dp(28), dp(28), dp(28));
+        container.setBackgroundColor(Color.TRANSPARENT);
+        container.addView(card, new FrameLayout.LayoutParams(-1, -2, Gravity.CENTER));
+
         dialog.setContentView(container);
         if (dialog.getWindow() != null) {
             dialog.getWindow().setBackgroundDrawableResource(android.R.color.transparent);
@@ -1799,6 +1862,29 @@ public class MainActivity extends AppCompatActivity implements SensorEventListen
             label.setGravity(Gravity.CENTER);
             nav.addView(label);
 
+            nav.setOnHoverListener((v, event) -> {
+                if (event.getAction() == android.view.MotionEvent.ACTION_HOVER_ENTER) {
+                    v.animate().translationY(-dp(2)).scaleX(1.04f).scaleY(1.04f)
+                            .setDuration(150).start();
+                    v.setElevation(dp(6));
+                } else if (event.getAction() == android.view.MotionEvent.ACTION_HOVER_EXIT) {
+                    v.animate().translationY(0).scaleX(active ? 0.96f : 1f)
+                            .scaleY(active ? 0.96f : 1f).setDuration(150).start();
+                    v.setElevation(active ? dp(4) : 0);
+                }
+                return false;
+            });
+            nav.setOnTouchListener((v, event) -> {
+                if (event.getAction() == android.view.MotionEvent.ACTION_DOWN) {
+                    v.animate().scaleX(0.94f).scaleY(0.94f).setDuration(80).start();
+                } else if (event.getAction() == android.view.MotionEvent.ACTION_UP
+                        || event.getAction() == android.view.MotionEvent.ACTION_CANCEL) {
+                    v.animate().scaleX(active ? 0.96f : 1f)
+                            .scaleY(active ? 0.96f : 1f).setDuration(120).start();
+                }
+                return false;
+            });
+
             bar.addView(nav, new LinearLayout.LayoutParams(0, dp(48), 1));
             nav.setOnClickListener(v -> {
                 currentPage = item;
@@ -1903,7 +1989,24 @@ public class MainActivity extends AppCompatActivity implements SensorEventListen
     private LinearLayout card(int color, int padding) {
         LinearLayout card = column(10);
         card.setPadding(dp(padding), dp(padding), dp(padding), dp(padding));
-        card.setBackground(roundBackground(color, color, 18));
+        int stroke = color == Color.TRANSPARENT
+                ? 0x00000000
+                : (color == SURFACE ? 0xFFDFE4EB : 0x33FFFFFF);
+        card.setBackground(roundBackground(color, stroke, 18));
+        card.setElevation(dp(5));
+        card.setClipToOutline(true);
+        card.setOnHoverListener((view, event) -> {
+            if (event.getAction() == android.view.MotionEvent.ACTION_HOVER_ENTER) {
+                view.animate().translationY(-dp(3)).scaleX(1.008f).scaleY(1.008f)
+                        .setDuration(150).start();
+                view.setElevation(dp(10));
+            } else if (event.getAction() == android.view.MotionEvent.ACTION_HOVER_EXIT) {
+                view.animate().translationY(0).scaleX(1f).scaleY(1f)
+                        .setDuration(150).start();
+                view.setElevation(dp(5));
+            }
+            return false;
+        });
         return card;
     }
 
@@ -1987,6 +2090,60 @@ public class MainActivity extends AppCompatActivity implements SensorEventListen
         } catch (NumberFormatException e) {
             return fallback;
         }
+    }
+
+    private int calculateSuggestedStepGoal() {
+        int ageForSuggestion = age < 5 ? 25 : Math.min(age, 120);
+        int base;
+        if (ageForSuggestion < 18) {
+            base = 7000;
+        } else if (ageForSuggestion < 30) {
+            base = 8000;
+        } else if (ageForSuggestion < 50) {
+            base = 7500;
+        } else if (ageForSuggestion < 65) {
+            base = 6500;
+        } else if (ageForSuggestion < 80) {
+            base = 5500;
+        } else {
+            base = 4500;
+        }
+
+        double bmi = bmiFor(height, weight);
+        int bmiAdjustment = 0;
+        if (bmi > 0 && bmi < 18.5) {
+            bmiAdjustment = -500;
+        } else if (bmi >= 30) {
+            bmiAdjustment = -1000;
+        } else if (bmi >= 25) {
+            bmiAdjustment = -500;
+        }
+
+        int suggested = base + bmiAdjustment;
+        suggested = ((suggested + 250) / 500) * 500;
+        return Math.max(MIN_GOAL, Math.min(MAX_GOAL, suggested));
+    }
+
+    private double bmiFor(int bmiHeight, int bmiWeight) {
+        if (bmiHeight < 50 || bmiHeight > 260 || bmiWeight < 10 || bmiWeight > 500) {
+            return -1;
+        }
+        double meters = bmiHeight / 100.0;
+        return bmiWeight / (meters * meters);
+    }
+
+    private String bmiCategory() {
+        double bmi = bmiFor(height, weight);
+        if (bmi < 0) return "profile values unavailable";
+        if (bmi < 18.5) return "underweight BMI";
+        if (bmi < 25) return "healthy-range BMI";
+        if (bmi < 30) return "overweight-range BMI";
+        return "obesity-range BMI";
+    }
+
+    private String suggestedGoalReason(int suggestedGoal) {
+        return "Suggested for age " + age + " • " + bmiCategory()
+                + " • " + String.format(Locale.getDefault(), "%,d steps", suggestedGoal);
     }
 
     private void updateBmiCard(TextView bmiResult) {
