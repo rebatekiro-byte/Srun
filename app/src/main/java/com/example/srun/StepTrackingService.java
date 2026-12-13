@@ -8,6 +8,8 @@ import android.app.Service;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
+import android.Manifest;
+import android.content.pm.PackageManager;
 import android.hardware.Sensor;
 import android.hardware.SensorEvent;
 import android.hardware.SensorEventListener;
@@ -28,6 +30,7 @@ public class StepTrackingService extends Service implements SensorEventListener 
 
     private SensorManager sensorManager;
     private Sensor stepSensor;
+    private Sensor stepDetector;
     private SharedPreferences preferences;
 
     @Override
@@ -38,17 +41,50 @@ public class StepTrackingService extends Service implements SensorEventListener 
         stepSensor = sensorManager == null
                 ? null
                 : sensorManager.getDefaultSensor(Sensor.TYPE_STEP_COUNTER);
+        stepDetector = sensorManager == null
+                ? null
+                : sensorManager.getDefaultSensor(Sensor.TYPE_STEP_DETECTOR);
         createNotificationChannel();
+        preferences.edit()
+                .putString("step_sensor_status",
+                        stepSensor != null
+                                ? "Step counter available"
+                                : (stepDetector != null
+                                ? "Step detector available"
+                                : "No step sensor available"))
+                .apply();
     }
 
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q
+                && getApplicationContext().checkSelfPermission(Manifest.permission.ACTIVITY_RECOGNITION)
+                != PackageManager.PERMISSION_GRANTED) {
+            preferences.edit().putString("step_sensor_status",
+                    "Motion permission not granted").apply();
+            stopForeground(true);
+            stopSelf();
+            return START_NOT_STICKY;
+        }
         int steps = preferences.getInt(dayKey(today()), 0);
         startForeground(NOTIFICATION_ID, buildNotification(steps));
 
         if (stepSensor != null && sensorManager != null) {
             sensorManager.registerListener(
                     this, stepSensor, SensorManager.SENSOR_DELAY_NORMAL);
+            preferences.edit()
+                    .putString("step_sensor_status", "Listening to step counter")
+                    .apply();
+        } else if (stepDetector != null && sensorManager != null) {
+            sensorManager.registerListener(
+                    this, stepDetector, SensorManager.SENSOR_DELAY_NORMAL);
+            preferences.edit()
+                    .putString("step_sensor_status", "Listening to step detector")
+                    .apply();
+        } else {
+            preferences.edit()
+                    .putString("step_sensor_status", "No step sensor available")
+                    .apply();
         }
         return START_STICKY;
     }
@@ -66,6 +102,22 @@ public class StepTrackingService extends Service implements SensorEventListener 
 
     @Override
     public void onSensorChanged(SensorEvent event) {
+        if (event == null || event.values == null || event.values.length == 0
+                || Float.isNaN(event.values[0]) || Float.isInfinite(event.values[0])) {
+            return;
+        }
+        if (event.sensor.getType() == Sensor.TYPE_STEP_DETECTOR) {
+            String date = today();
+            int measured = preferences.getInt(dayKey(date), 0) + 1;
+            preferences.edit()
+                    .putInt(dayKey(date), measured)
+                    .putBoolean("pending_sync", true)
+                    .putLong("step_sensor_last_event", System.currentTimeMillis())
+                    .apply();
+            updateNotification(measured);
+            return;
+        }
+
         String date = today();
         String baselineKey = "baseline_" + date;
         String resetOffsetKey = "reset_offset_" + date;
@@ -79,33 +131,30 @@ public class StepTrackingService extends Service implements SensorEventListener 
             sensorResetOffset = 0;
             baseline = event.values[0];
             preferences.edit()
+                    .putInt(dayKey(date), 0)
+                    .apply();
+            preferences.edit()
                     .putString("sensor_active_date", date)
                     .putFloat(baselineKey, baseline)
                     .putFloat(lastRawKey, event.values[0])
                     .putInt(resetOffsetKey, 0)
                     .apply();
-        }
-
-        if (lastRaw >= 0 && event.values[0] < lastRaw) {
+        } else if (lastRaw >= 0 && event.values[0] < lastRaw) {
             int savedSteps = preferences.getInt(dayKey(date), 0);
             sensorResetOffset = savedSteps;
-            baseline = 0f;
+            baseline = event.values[0];
             preferences.edit()
                     .putFloat(baselineKey, baseline)
                     .putFloat(lastRawKey, event.values[0])
                     .putInt(resetOffsetKey, sensorResetOffset)
                     .apply();
-        } else if (baseline < 0 || event.values[0] < baseline) {
+        } else if (baseline < 0) {
             int savedSteps = preferences.getInt(dayKey(date), 0);
-            if (event.values[0] < baseline && baseline >= 0) {
-                sensorResetOffset = savedSteps;
-                baseline = 0f;
-            } else {
-                sensorResetOffset = 0;
-                baseline = Math.max(0, event.values[0] - savedSteps);
-            }
+            sensorResetOffset = 0;
+            baseline = Math.max(0, event.values[0] - savedSteps);
             preferences.edit()
                     .putFloat(baselineKey, baseline)
+                    .putFloat(lastRawKey, event.values[0])
                     .putInt(resetOffsetKey, sensorResetOffset)
                     .apply();
         }
@@ -119,6 +168,13 @@ public class StepTrackingService extends Service implements SensorEventListener 
             preferences.edit()
                     .putInt(dayKey(date), measured)
                     .putBoolean("pending_sync", true)
+                    .putLong("step_sensor_last_event", System.currentTimeMillis())
+                    .putFloat("step_sensor_last_raw", event.values[0])
+                    .apply();
+        } else {
+            preferences.edit()
+                    .putLong("step_sensor_last_event", System.currentTimeMillis())
+                    .putFloat("step_sensor_last_raw", event.values[0])
                     .apply();
         }
         updateNotification(measured);

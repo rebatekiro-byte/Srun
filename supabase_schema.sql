@@ -6,9 +6,13 @@ create table if not exists public.profiles (
   full_name text not null default '',
   height_cm integer check (height_cm between 50 and 260),
   weight_kg integer check (weight_kg between 10 and 500),
+  age integer check (age between 5 and 120),
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()
 );
+
+alter table public.profiles
+  add column if not exists age integer check (age between 5 and 120);
 
 create table if not exists public.daily_steps (
   user_id uuid not null references auth.users (id) on delete cascade,
@@ -65,12 +69,13 @@ security definer
 set search_path = ''
 as $$
 begin
-  insert into public.profiles (id, full_name, height_cm, weight_kg)
+  insert into public.profiles (id, full_name, height_cm, weight_kg, age)
   values (
     new.id,
     coalesce(new.raw_user_meta_data ->> 'full_name', ''),
     nullif(new.raw_user_meta_data ->> 'height_cm', '')::integer,
-    nullif(new.raw_user_meta_data ->> 'weight_kg', '')::integer
+    nullif(new.raw_user_meta_data ->> 'weight_kg', '')::integer,
+    nullif(new.raw_user_meta_data ->> 'age', '')::integer
   )
   on conflict (id) do nothing;
   return new;
@@ -159,9 +164,13 @@ create table if not exists public.app_users (
   full_name text not null default '',
   height_cm integer check (height_cm between 50 and 260),
   weight_kg integer check (weight_kg between 10 and 500),
+  age integer check (age between 5 and 120),
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()
 );
+
+alter table public.app_users
+  add column if not exists age integer check (age between 5 and 120);
 
 create unique index if not exists app_users_email_lower_idx
   on public.app_users (lower(email));
@@ -174,7 +183,8 @@ create or replace function public.register_app_user(
   account_password text,
   account_name text,
   account_height_cm integer,
-  account_weight_kg integer
+  account_weight_kg integer,
+  account_age integer
 )
 returns jsonb
 language plpgsql
@@ -188,21 +198,28 @@ begin
   if length(normalized_email) < 3 or position('@' in normalized_email) = 0 then
     raise exception 'Enter a valid email address.';
   end if;
+  if right(normalized_email, 10) <> '@gmail.com' then
+    raise exception 'Create your account with a Gmail address.';
+  end if;
   if length(account_password) < 6 then
     raise exception 'Password must be at least 6 characters.';
+  end if;
+  if account_age not between 5 and 120 then
+    raise exception 'Enter a valid age.';
   end if;
   if exists (select 1 from public.app_users where lower(app_users.email) = normalized_email) then
     raise exception 'An account with this email already exists.';
   end if;
 
   insert into public.app_users (
-    email, password_hash, full_name, height_cm, weight_kg
+    email, password_hash, full_name, height_cm, weight_kg, age
   ) values (
     normalized_email,
     extensions.crypt(account_password, extensions.gen_salt('bf')),
     trim(account_name),
     account_height_cm,
-    account_weight_kg
+    account_weight_kg,
+    account_age
   )
   returning app_users.id into new_user_id;
 
@@ -211,6 +228,7 @@ begin
     'full_name', trim(account_name),
     'height_cm', account_height_cm,
     'weight_kg', account_weight_kg,
+    'age', account_age,
     'created_at', (select created_at from public.app_users where id = new_user_id)
   );
 end;
@@ -242,20 +260,22 @@ begin
     'full_name', found_user.full_name,
     'height_cm', found_user.height_cm,
     'weight_kg', found_user.weight_kg,
+    'age', found_user.age,
     'created_at', found_user.created_at
   );
 end;
 $$;
 
-revoke all on function public.register_app_user(text, text, text, integer, integer) from public;
+revoke all on function public.register_app_user(text, text, text, integer, integer, integer) from public;
 revoke all on function public.login_app_user(text, text) from public;
-grant execute on function public.register_app_user(text, text, text, integer, integer) to anon, authenticated;
+grant execute on function public.register_app_user(text, text, text, integer, integer, integer) to anon, authenticated;
 grant execute on function public.login_app_user(text, text) to anon, authenticated;
 
 create or replace function public.update_app_profile(
   account_id uuid,
   account_height_cm integer,
-  account_weight_kg integer
+  account_weight_kg integer,
+  account_age integer
 )
 returns jsonb
 language plpgsql
@@ -269,10 +289,14 @@ begin
   if account_weight_kg not between 10 and 500 then
     raise exception 'Enter a valid weight.';
   end if;
+  if account_age not between 5 and 120 then
+    raise exception 'Enter a valid age.';
+  end if;
 
   update public.app_users
   set height_cm = account_height_cm,
       weight_kg = account_weight_kg,
+      age = account_age,
       updated_at = now()
   where id = account_id;
 
@@ -283,13 +307,14 @@ begin
   return jsonb_build_object(
     'id', account_id,
     'height_cm', account_height_cm,
-    'weight_kg', account_weight_kg
+    'weight_kg', account_weight_kg,
+    'age', account_age
   );
 end;
 $$;
 
-revoke all on function public.update_app_profile(uuid, integer, integer) from public;
-grant execute on function public.update_app_profile(uuid, integer, integer) to anon, authenticated;
+revoke all on function public.update_app_profile(uuid, integer, integer, integer) from public;
+grant execute on function public.update_app_profile(uuid, integer, integer, integer) to anon, authenticated;
 
 create table if not exists public.app_daily_steps (
   account_id uuid not null references public.app_users(id) on delete cascade,

@@ -19,6 +19,7 @@ final class SupabaseClient {
         final String name;
         final int height;
         final int weight;
+        final int age;
         final String createdDate;
 
         AuthResult(String accessToken, String userId) {
@@ -27,6 +28,7 @@ final class SupabaseClient {
             this.name = "";
             this.height = 165;
             this.weight = 60;
+            this.age = 25;
             this.createdDate = "";
         }
 
@@ -36,6 +38,7 @@ final class SupabaseClient {
             this.name = name;
             this.height = height;
             this.weight = weight;
+            this.age = 25;
             this.createdDate = "";
         }
 
@@ -46,6 +49,18 @@ final class SupabaseClient {
             this.name = name;
             this.height = height;
             this.weight = weight;
+            this.createdDate = createdDate;
+            this.age = 25;
+        }
+
+        AuthResult(String accessToken, String userId, String name, int height, int weight, int age,
+                   String createdDate) {
+            this.accessToken = accessToken;
+            this.userId = userId;
+            this.name = name;
+            this.height = height;
+            this.weight = weight;
+            this.age = age;
             this.createdDate = createdDate;
         }
     }
@@ -62,7 +77,7 @@ final class SupabaseClient {
                 && !BuildConfig.SUPABASE_ANON_KEY.trim().isEmpty();
     }
 
-    static AuthResult signUp(String email, String password, String name, int height, int weight)
+    static AuthResult signUp(String email, String password, String name, int height, int weight, int age)
             throws Exception {
         JSONObject body = new JSONObject();
         body.put("account_email", email);
@@ -70,6 +85,7 @@ final class SupabaseClient {
         body.put("account_name", name);
         body.put("account_height_cm", height);
         body.put("account_weight_kg", weight);
+        body.put("account_age", age);
         JSONObject response = request("POST", "/rest/v1/rpc/register_app_user", body, null, null);
         String userId = response.optString("id", "");
         if (userId.isEmpty()) throw new Exception("Account could not be created.");
@@ -77,6 +93,7 @@ final class SupabaseClient {
                 response.optString("full_name", name),
                 response.optInt("height_cm", height),
                 response.optInt("weight_kg", weight),
+                response.optInt("age", age),
                 normalizeCreatedDate(response.optString("created_at", "")));
     }
 
@@ -91,14 +108,16 @@ final class SupabaseClient {
                 response.optString("full_name", ""),
                 response.optInt("height_cm", 165),
                 response.optInt("weight_kg", 60),
+                response.optInt("age", 25),
                 normalizeCreatedDate(response.optString("created_at", "")));
     }
 
-    static void updateAppProfile(String userId, int height, int weight) throws Exception {
+    static void updateAppProfile(String userId, int height, int weight, int age) throws Exception {
         JSONObject body = new JSONObject();
         body.put("account_id", userId);
         body.put("account_height_cm", height);
         body.put("account_weight_kg", weight);
+        body.put("account_age", age);
         request("POST", "/rest/v1/rpc/update_app_profile", body, null, null);
     }
 
@@ -113,13 +132,14 @@ final class SupabaseClient {
         return new AuthResult(token, userId);
     }
 
-    static void saveProfile(String token, String userId, String name, int height, int weight)
+    static void saveProfile(String token, String userId, String name, int height, int weight, int age)
             throws Exception {
         JSONObject profile = new JSONObject();
         profile.put("id", userId);
         profile.put("full_name", name);
         profile.put("height_cm", height);
         profile.put("weight_kg", weight);
+        profile.put("age", age);
         request("POST", "/rest/v1/profiles?on_conflict=id", profile, token,
                 "resolution=merge-duplicates,return=minimal");
     }
@@ -147,7 +167,7 @@ final class SupabaseClient {
 
     static JSONObject loadProfile(String token, String userId) throws Exception {
         JSONArray profiles = new JSONArray(requestText("GET",
-                "/rest/v1/profiles?id=eq." + userId + "&select=full_name,height_cm,weight_kg",
+                "/rest/v1/profiles?id=eq." + userId + "&select=full_name,height_cm,weight_kg,age",
                 null, token, null));
         return profiles.length() == 0 ? new JSONObject() : profiles.getJSONObject(0);
     }
