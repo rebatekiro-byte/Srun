@@ -21,7 +21,6 @@ import android.hardware.SensorEventListener;
 import android.hardware.SensorManager;
 import android.os.Build;
 import android.os.Bundle;
-import android.webkit.WebView;
 import android.text.InputType;
 import android.view.inputmethod.EditorInfo;
 import android.view.inputmethod.InputMethodManager;
@@ -34,6 +33,7 @@ import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ProgressBar;
 import android.widget.ScrollView;
+import android.widget.Switch;
 import android.widget.TextView;
 import android.widget.Toast;
 
@@ -52,6 +52,12 @@ import java.util.Locale;
 import java.util.TimeZone;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.Map;
+import java.util.HashMap;
+
+import com.caverock.androidsvg.SVG;
+import com.caverock.androidsvg.SVGParseException;
+import android.graphics.drawable.PictureDrawable;
 
 public class MainActivity extends AppCompatActivity implements SensorEventListener {
     private static final int DEFAULT_GOAL = 5000;
@@ -61,23 +67,32 @@ public class MainActivity extends AppCompatActivity implements SensorEventListen
     private static final int NOTIFICATION_PERMISSION_REQUEST = 42;
     private static final String ONBOARDING_COMPLETED_KEY = "onboarding_completed";
     private static final String ONBOARDING_GOAL_KEY = "onboarding_daily_goal";
-    private static final int NAVY = Color.rgb(13, 19, 51);
-    private static final int BLUE = Color.rgb(39, 53, 238);
-    private static final int YELLOW = Color.rgb(255, 207, 54);
-    private static final int ORANGE = Color.rgb(255, 100, 40);
-    private static final int INK = Color.rgb(18, 30, 66);
-    private static final int MUTED = Color.rgb(92, 102, 127);
-    private static final int SURFACE = Color.WHITE;
-    private static final int GREEN = Color.rgb(38, 190, 142);
-    private static final int LAVENDER = Color.rgb(130, 101, 235);
-    private static final int CORAL = Color.rgb(255, 128, 103);
+    private static final String DARK_MODE_KEY = "dark_mode";
+    private int NAVY;
+    private int BLUE;
+    private int YELLOW;
+    private int ORANGE;
+    private int INK;
+    private int MUTED;
+    private int SURFACE;
+    private int GREEN;
+    private int LAVENDER;
+    private int CORAL;
+    private int BACKGROUND;
+    private int SUBTLE_SURFACE;
+    private int OUTLINE;
+    private int ACCENT_SOFT;
 
     private final ExecutorService network = Executors.newSingleThreadExecutor();
+    private final Map<String, android.graphics.drawable.Drawable> onboardingIconCache =
+            new HashMap<>();
     private SharedPreferences preferences;
     private SensorManager sensorManager;
     private Sensor stepSensor;
+    private Sensor stepDetector;
     private String currentPage = "Today";
     private boolean signUpMode = true;
+    private boolean darkMode;
     private String userName = "";
     private String emailAddress = "";
     private String userId = "";
@@ -104,7 +119,6 @@ public class MainActivity extends AppCompatActivity implements SensorEventListen
     private FrameLayout root;
     private LinearLayout pageContent;
     private TextView stepCountText;
-    private TextView bmiGoalIndicator;
     private int sensorResetOffset = 0;
     private ConnectivityManager connectivityManager;
     private ConnectivityManager.NetworkCallback networkCallback;
@@ -122,8 +136,12 @@ public class MainActivity extends AppCompatActivity implements SensorEventListen
             return insets;
         });
         preferences = getSharedPreferences("srun", MODE_PRIVATE);
+        darkMode = preferences.getBoolean(DARK_MODE_KEY, false);
+        applyThemePalette();
+        updateSystemBarAppearance();
         sensorManager = (SensorManager) getSystemService(Context.SENSOR_SERVICE);
         stepSensor = sensorManager.getDefaultSensor(Sensor.TYPE_STEP_COUNTER);
+        stepDetector = sensorManager.getDefaultSensor(Sensor.TYPE_STEP_DETECTOR);
         userName = preferences.getString("name", "");
         emailAddress = preferences.getString("email", "");
         userId = preferences.getString("user_id", "");
@@ -132,8 +150,13 @@ public class MainActivity extends AppCompatActivity implements SensorEventListen
         height = preferences.getInt("height", 165);
         weight = preferences.getInt("weight", 60);
         age = preferences.getInt("age", 25);
-        dailyGoal = preferences.getInt("daily_goal", DEFAULT_GOAL);
-        if (dailyGoal < MIN_GOAL || dailyGoal > MAX_GOAL) dailyGoal = DEFAULT_GOAL;
+        boolean hasSavedGoal = preferences.contains("daily_goal");
+        dailyGoal = preferences.getInt("daily_goal",
+                calculateSuggestedStepGoal());
+        if (!hasSavedGoal || dailyGoal < MIN_GOAL || dailyGoal > MAX_GOAL) {
+            dailyGoal = calculateSuggestedStepGoal();
+            preferences.edit().putInt("daily_goal", dailyGoal).apply();
+        }
         steps = preferences.getInt(dayKey(today()), 0);
         stepPreferenceListener = (prefs, key) -> {
             if (dayKey(today()).equals(key)) {
@@ -145,9 +168,6 @@ public class MainActivity extends AppCompatActivity implements SensorEventListen
                         stepCountText.setText(
                                 String.format(Locale.getDefault(), "%,d", steps));
                     }
-                    if (bmiGoalIndicator != null) {
-                        setGoalIndicator(bmiGoalIndicator);
-                    }
                 });
             }
         };
@@ -157,14 +177,55 @@ public class MainActivity extends AppCompatActivity implements SensorEventListen
         startStepTrackingService();
     }
 
+    private void applyThemePalette() {
+        if (darkMode) {
+            NAVY = Color.rgb(38, 53, 143);
+            BLUE = Color.rgb(0, 169, 223);
+            YELLOW = BLUE;
+            ORANGE = Color.rgb(231, 68, 62);
+            INK = Color.rgb(239, 243, 250);
+            MUTED = Color.rgb(166, 179, 198);
+            SURFACE = Color.rgb(29, 39, 56);
+            GREEN = BLUE;
+            LAVENDER = ORANGE;
+            CORAL = ORANGE;
+            BACKGROUND = Color.rgb(15, 23, 38);
+            SUBTLE_SURFACE = Color.rgb(37, 49, 68);
+            OUTLINE = Color.rgb(55, 69, 90);
+            ACCENT_SOFT = Color.rgb(27, 55, 72);
+        } else {
+            NAVY = Color.rgb(38, 53, 143);
+            BLUE = Color.rgb(0, 169, 223);
+            YELLOW = BLUE;
+            ORANGE = Color.rgb(231, 68, 62);
+            INK = Color.rgb(24, 35, 63);
+            MUTED = Color.rgb(111, 124, 145);
+            SURFACE = Color.WHITE;
+            GREEN = BLUE;
+            LAVENDER = ORANGE;
+            CORAL = ORANGE;
+            BACKGROUND = Color.rgb(246, 249, 251);
+            SUBTLE_SURFACE = Color.rgb(233, 245, 250);
+            OUTLINE = Color.rgb(218, 228, 236);
+            ACCENT_SOFT = Color.rgb(225, 245, 251);
+        }
+    }
+
+    private void updateSystemBarAppearance() {
+        androidx.core.view.WindowInsetsControllerCompat controller =
+                new androidx.core.view.WindowInsetsControllerCompat(getWindow(), root);
+        controller.setAppearanceLightStatusBars(!darkMode);
+        controller.setAppearanceLightNavigationBars(!darkMode);
+    }
+
     private void showSplash() {
         root.removeAllViews();
-        root.setBackgroundColor(Color.rgb(26, 42, 91));
+        root.setBackgroundColor(BACKGROUND);
         FrameLayout splash = new FrameLayout(this);
         splash.setLayoutParams(new FrameLayout.LayoutParams(-1, -1));
 
         ImageView logo = new ImageView(this);
-        logo.setImageResource(R.drawable.srun_logo);
+        logo.setImageResource(R.drawable.srun_runner_logo);
         logo.setAdjustViewBounds(true);
         logo.setScaleType(ImageView.ScaleType.FIT_CENTER);
         FrameLayout.LayoutParams logoParams =
@@ -183,7 +244,11 @@ public class MainActivity extends AppCompatActivity implements SensorEventListen
             logo.animate().alpha(0f).scaleX(1.08f).scaleY(1.08f)
                     .setDuration(280).withEndAction(() -> {
                         if (!preferences.getBoolean(ONBOARDING_COMPLETED_KEY, false)) {
-                            showOnboarding(0);
+                            if (!userId.isEmpty()) {
+                                showOnboarding(0);
+                            } else {
+                                showAuth();
+                            }
                         } else if (!userId.isEmpty()) {
                             currentPage = "Today";
                             showMain();
@@ -198,15 +263,13 @@ public class MainActivity extends AppCompatActivity implements SensorEventListen
 
     private void showOnboarding(int page) {
         root.removeAllViews();
-        root.setBackgroundColor(page == 0 ? Color.WHITE : Color.rgb(9, 25, 58));
+        root.setBackgroundColor(page == 0 ? BACKGROUND : NAVY);
 
         if (page == 0) {
-            showStreakOnboarding();
-        } else if (page == 1) {
             showWelcomeOnboarding();
-        } else if (page == 2) {
+        } else if (page == 1) {
             showMotionOnboarding();
-        } else if (page == 3) {
+        } else if (page == 2) {
             showGoalOnboarding();
         } else {
             showStepsOnboarding();
@@ -221,91 +284,37 @@ public class MainActivity extends AppCompatActivity implements SensorEventListen
             View segment = new View(this);
             segment.setBackground(roundBackground(
                     i < activeSegments
-                            ? Color.rgb(83, 191, 222)
+                            ? BLUE
                             : (page.getBackground() == null
-                            ? Color.rgb(221, 226, 236)
-                            : Color.rgb(56, 74, 105)),
+                            ? OUTLINE
+                            : SUBTLE_SURFACE),
                     Color.TRANSPARENT, 3));
             progress.addView(segment, new LinearLayout.LayoutParams(0, dp(5), 1));
         }
         page.addView(progress);
     }
 
-    private void showStreakOnboarding() {
-        root.setBackgroundColor(Color.rgb(255, 251, 243));
-        LinearLayout page = column(14);
-        page.setLayoutParams(new FrameLayout.LayoutParams(-1, -1));
-        page.setPadding(dp(24), dp(20), dp(24), dp(28));
-        addOnboardingProgress(page, 1, 5);
-        page.addView(text("DAY ONE", 12, Color.rgb(178, 129, 55), true));
-        page.addView(text("A streak begins\nwith one walk.", 36, Color.rgb(54, 48, 39), true));
-
-        LinearLayout visual = card(Color.rgb(247, 233, 205), 18);
-        visual.setMinimumHeight(dp(260));
-        visual.setGravity(Gravity.CENTER);
-        visual.setElevation(dp(2));
-        FrameLayout streakRing = new FrameLayout(this);
-        streakRing.setLayoutParams(new LinearLayout.LayoutParams(dp(210), dp(210)));
-        streakRing.setBackground(roundBackground(Color.rgb(255, 244, 220),
-                Color.rgb(238, 202, 140), 105));
-        View flame = onboardingIcon("mdi:fire", "bd7b32", 112);
-        streakRing.addView(flame, new FrameLayout.LayoutParams(dp(112), dp(112), Gravity.CENTER));
-        TextView number = text("1", 34, Color.WHITE, true);
-        number.setGravity(Gravity.CENTER);
-        number.setBackground(roundBackground(Color.rgb(188, 123, 50),
-                Color.rgb(188, 123, 50), 28));
-        streakRing.addView(number,
-                new FrameLayout.LayoutParams(dp(56), dp(56), Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL));
-        visual.addView(streakRing);
-        page.addView(visual);
-
-        String[] week = {"M", "T", "W", "T", "F", "S", "S"};
-        LinearLayout weekRow = row(8);
-        weekRow.setGravity(Gravity.CENTER);
-        for (int i = 0; i < week.length; i++) {
-            LinearLayout day = column(6);
-            day.setGravity(Gravity.CENTER);
-            day.addView(text(week[i], 11, i == 0 ? Color.rgb(188, 123, 50) : Color.rgb(150, 145, 133), true));
-            TextView dot = text(i == 0 ? "✓" : "", 13, Color.WHITE, true);
-            dot.setGravity(Gravity.CENTER);
-            dot.setBackground(roundBackground(i == 0 ? Color.rgb(188, 123, 50) : Color.rgb(229, 225, 213),
-                    i == 0 ? Color.rgb(188, 123, 50) : Color.rgb(229, 225, 213), 20));
-            day.addView(dot, new LinearLayout.LayoutParams(dp(40), dp(40)));
-            weekRow.addView(day, new LinearLayout.LayoutParams(0, -2, 1));
-        }
-        page.addView(weekRow);
-
-        View spacer = new View(this);
-        page.addView(spacer, new LinearLayout.LayoutParams(-1, 0, 1));
-        page.addView(text("Build it gently: consistent walks matter more than perfect days.",
-                15, Color.rgb(117, 109, 96), false));
-        Button button = onboardingButton("Start my journey", Color.rgb(188, 123, 50), Color.WHITE);
-        button.setOnClickListener(v -> showOnboarding(1));
-        page.addView(button);
-        root.addView(page);
-    }
-
     private void showWelcomeOnboarding() {
-        root.setBackgroundColor(Color.rgb(248, 250, 247));
+        root.setBackgroundColor(BACKGROUND);
         LinearLayout page = column(16);
         page.setLayoutParams(new FrameLayout.LayoutParams(-1, -1));
         page.setPadding(dp(24), dp(20), dp(24), dp(28));
-        addOnboardingProgress(page, 2, 5);
+        addOnboardingProgress(page, 1, 4);
 
-        TextView eyebrow = text("YOUR WALKING JOURNEY", 12, Color.rgb(75, 118, 93), true);
+        TextView eyebrow = text("YOUR WALKING JOURNEY", 12, BLUE, true);
         eyebrow.setLetterSpacing(0.12f);
         page.addView(eyebrow);
-        page.addView(text("Small steps.\nReal progress.", 36, Color.rgb(26, 47, 39), true));
+        page.addView(text("Small steps.\nReal progress.", 36, INK, true));
 
-        LinearLayout visual = card(Color.rgb(224, 239, 230), 20);
+        LinearLayout visual = card(ACCENT_SOFT, 20);
         visual.setMinimumHeight(dp(260));
         visual.setGravity(Gravity.CENTER);
         visual.setElevation(dp(2));
         FrameLayout ring = new FrameLayout(this);
         ring.setLayoutParams(new LinearLayout.LayoutParams(dp(190), dp(190)));
-        ring.setBackground(roundBackground(Color.rgb(205, 229, 213),
-                Color.rgb(205, 229, 213), 95));
-        View runner = onboardingIcon("mdi:run", "263f34", 112);
+        ring.setBackground(roundBackground(SUBTLE_SURFACE,
+                SUBTLE_SURFACE, 95));
+        View runner = onboardingIcon("mdi:run", "26358f", 112);
         ring.addView(runner, new FrameLayout.LayoutParams(dp(112), dp(112), Gravity.CENTER));
         visual.addView(ring);
         page.addView(visual);
@@ -313,107 +322,135 @@ public class MainActivity extends AppCompatActivity implements SensorEventListen
         View spacer = new View(this);
         page.addView(spacer, new LinearLayout.LayoutParams(-1, 0, 1));
         page.addView(text("SRUN turns everyday walking into a clear, encouraging habit.",
-                16, Color.rgb(92, 111, 101), false));
-        Button button = onboardingButton("Build my plan", Color.rgb(38, 92, 68), Color.WHITE);
-        button.setOnClickListener(v -> showOnboarding(2));
+                16, MUTED, false));
+        Button button = onboardingButton("Build my plan", NAVY, Color.WHITE);
+        button.setOnClickListener(v -> showOnboarding(1));
         page.addView(button);
         root.addView(page);
     }
 
     private void showMotionOnboarding() {
-        root.setBackgroundColor(Color.rgb(240, 246, 244));
+        root.setBackgroundColor(BACKGROUND);
         LinearLayout page = column(16);
         page.setLayoutParams(new FrameLayout.LayoutParams(-1, -1));
         page.setPadding(dp(24), dp(20), dp(24), dp(28));
-        addOnboardingProgress(page, 3, 5);
-        page.addView(text("One permission", 36, Color.rgb(27, 55, 47), true));
+        addOnboardingProgress(page, 2, 4);
+        page.addView(text("One permission", 36, INK, true));
         page.addView(text("Let SRUN read motion data so every walk can be measured automatically.",
-                16, Color.rgb(91, 112, 104), false));
+                16, MUTED, false));
 
         LinearLayout panel = card(Color.WHITE, 18);
         panel.setGravity(Gravity.CENTER);
         panel.setPadding(dp(24), dp(34), dp(24), dp(34));
         panel.setElevation(dp(5));
-        View sensor = onboardingIcon("mdi:motion-sensor", "397d67", 116);
+        View sensor = onboardingIcon("mdi:motion-sensor", "00a9df", 116);
         panel.addView(sensor, new LinearLayout.LayoutParams(dp(116), dp(116)));
         panel.addView(space(12));
-        panel.addView(text("Motion and fitness", 20, Color.rgb(29, 54, 46), true));
-        panel.addView(text("Used only to track steps", 14, Color.rgb(125, 140, 134), false));
+        panel.addView(text("Motion and fitness", 20, INK, true));
+        panel.addView(text("Used only to track steps", 14, MUTED, false));
         page.addView(panel);
 
         View spacer = new View(this);
         page.addView(spacer, new LinearLayout.LayoutParams(-1, 0, 1));
-        Button button = onboardingButton("Allow motion access", Color.rgb(44, 112, 82), Color.WHITE);
+        Button button = onboardingButton("Allow motion access", NAVY, Color.WHITE);
         button.setOnClickListener(v -> {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q
                     && ContextCompat.checkSelfPermission(this, Manifest.permission.ACTIVITY_RECOGNITION)
                     != PackageManager.PERMISSION_GRANTED) {
                 requestPermissions(new String[]{Manifest.permission.ACTIVITY_RECOGNITION}, PERMISSION_REQUEST);
             }
-            showOnboarding(3);
+            showOnboarding(2);
         });
         page.addView(button);
         root.addView(page);
     }
 
     private void showGoalOnboarding() {
-        root.setBackgroundColor(Color.rgb(250, 248, 244));
+        root.setBackgroundColor(BACKGROUND);
         LinearLayout page = column(12);
         page.setLayoutParams(new FrameLayout.LayoutParams(-1, -1));
         page.setPadding(dp(24), dp(20), dp(24), dp(28));
-        addOnboardingProgress(page, 4, 5);
-        page.addView(text("What would you like\nto focus on?", 32, Color.rgb(48, 48, 44), true));
-        page.addView(text("Choose the reason that feels closest.", 15, Color.rgb(122, 125, 116), false));
+        addOnboardingProgress(page, 3, 4);
+        page.addView(text("What would you like\nto focus on?", 32, INK, true));
+        page.addView(text("Choose the reason that feels closest.", 15, MUTED, false));
 
         String[] labels = {"Daily consistency", "More active minutes", "Training for a run", "Better overall health", "Reach a weight goal"};
         String[] iconNames = {"mdi:calendar-check", "mdi:shoe-print", "mdi:run-fast", "mdi:heart-pulse", "mdi:scale-bathroom"};
         int[] goals = {5000, 7000, 10000, 7000, 8000};
         java.util.ArrayList<LinearLayout> options = new java.util.ArrayList<>();
+        java.util.ArrayList<String> selectedGoals = new java.util.ArrayList<>();
+        String savedGoals = preferences.getString("selected_goals", "");
+        if (!savedGoals.isEmpty()) {
+            for (String savedGoal : savedGoals.split(",")) {
+                if (!savedGoal.trim().isEmpty()) selectedGoals.add(savedGoal.trim());
+            }
+        }
         for (int i = 0; i < labels.length; i++) {
             final int index = i;
             LinearLayout option = row(14);
             option.setMinimumHeight(dp(68));
             option.setGravity(Gravity.CENTER_VERTICAL);
-            option.setBackground(roundBackground(Color.WHITE, Color.rgb(224, 224, 216), 16));
+            option.setBackground(roundBackground(SURFACE, OUTLINE, 16));
             option.setPadding(dp(14), dp(10), dp(16), dp(10));
             option.setElevation(dp(2));
             FrameLayout iconBox = new FrameLayout(this);
-            iconBox.setBackground(roundBackground(Color.rgb(237, 240, 229),
-                    Color.rgb(237, 240, 229), 12));
-            View icon = onboardingIcon(iconNames[i], "5f704f", 32);
+            iconBox.setBackground(roundBackground(ACCENT_SOFT,
+                    ACCENT_SOFT, 12));
+            View icon = onboardingIcon(iconNames[i], "00a9df", 32);
             iconBox.addView(icon, new FrameLayout.LayoutParams(dp(32), dp(32), Gravity.CENTER));
             option.addView(iconBox, new LinearLayout.LayoutParams(dp(46), dp(46)));
-            option.addView(text(labels[i], 17, Color.rgb(55, 57, 51), true),
+            option.addView(text(labels[i], 17, INK, true),
                     new LinearLayout.LayoutParams(0, -2, 1));
             options.add(option);
+            if (selectedGoals.contains(labels[i])) {
+                option.setBackground(roundBackground(ACCENT_SOFT,
+                        BLUE, 16));
+            }
             page.addView(option);
             option.setOnClickListener(v -> {
-                for (LinearLayout selected : options) {
-                    selected.setBackground(roundBackground(Color.WHITE,
-                            Color.rgb(224, 224, 216), 16));
+                if (selectedGoals.contains(labels[index])) {
+                    selectedGoals.remove(labels[index]);
+                    option.setBackground(roundBackground(SURFACE,
+                            OUTLINE, 16));
+                } else {
+                    selectedGoals.add(labels[index]);
+                    option.setBackground(roundBackground(ACCENT_SOFT,
+                            BLUE, 16));
                 }
-                option.setBackground(roundBackground(Color.rgb(244, 248, 239),
-                        Color.rgb(95, 112, 79), 16));
-                preferences.edit().putInt(ONBOARDING_GOAL_KEY, goals[index]).apply();
+                if (!selectedGoals.isEmpty()) {
+                    int highestGoal = goals[0];
+                    for (int j = 0; j < labels.length; j++) {
+                        if (selectedGoals.contains(labels[j])) highestGoal = goals[j];
+                    }
+                    preferences.edit().putInt(ONBOARDING_GOAL_KEY, highestGoal).apply();
+                }
             });
         }
 
         View spacer = new View(this);
         page.addView(spacer, new LinearLayout.LayoutParams(-1, 0, 1));
-        Button button = onboardingButton("Continue", Color.rgb(95, 112, 79), Color.WHITE);
-        button.setOnClickListener(v -> showOnboarding(4));
+        Button button = onboardingButton("Continue", NAVY, Color.WHITE);
+        button.setOnClickListener(v -> {
+            if (selectedGoals.isEmpty()) {
+                toast("Choose at least one goal.");
+                return;
+            }
+            String joinedGoals = String.join(",", selectedGoals);
+            preferences.edit().putString("selected_goals", joinedGoals).apply();
+            showOnboarding(3);
+        });
         page.addView(button);
         root.addView(page);
     }
 
     private void showStepsOnboarding() {
-        root.setBackgroundColor(Color.rgb(244, 247, 249));
+        root.setBackgroundColor(BACKGROUND);
         LinearLayout page = column(16);
         page.setLayoutParams(new FrameLayout.LayoutParams(-1, -1));
         page.setPadding(dp(24), dp(20), dp(24), dp(28));
-        addOnboardingProgress(page, 5, 5);
-        page.addView(text("Set a daily target", 32, Color.rgb(36, 53, 65), true));
-        page.addView(text("Choose a pace that is challenging, but realistic.", 15, Color.rgb(111, 126, 136), false));
+        addOnboardingProgress(page, 4, 4);
+        page.addView(text("Set a daily target", 32, INK, true));
+        page.addView(text("Choose a pace that is challenging, but realistic.", 15, MUTED, false));
 
         int suggested = preferences.getInt(ONBOARDING_GOAL_KEY, calculateSuggestedStepGoal());
         if (suggested < MIN_GOAL) suggested = calculateSuggestedStepGoal();
@@ -424,29 +461,17 @@ public class MainActivity extends AppCompatActivity implements SensorEventListen
         goalCard.setPadding(dp(20), dp(26), dp(20), dp(26));
         View target = onboardingIcon("mdi:bullseye-arrow", "557b91", 76);
         goalCard.addView(target, new LinearLayout.LayoutParams(dp(76), dp(76)));
-        TextView goalValue = text(String.format(Locale.getDefault(), "%,d", suggestedGoal), 48, Color.rgb(36, 53, 65), true);
+        TextView goalValue = text(String.format(Locale.getDefault(), "%,d", suggestedGoal), 48, INK, true);
         goalValue.setGravity(Gravity.CENTER);
         goalCard.addView(goalValue);
-        goalCard.addView(text("steps per day", 15, Color.rgb(111, 126, 136), true));
+        goalCard.addView(text("steps per day", 15, MUTED, true));
         goalCard.addView(text(suggestedGoalReason(suggestedGoal),
-                12, Color.rgb(111, 126, 136), false));
+                12, MUTED, false));
         page.addView(goalCard);
-
-        LinearLayout customRow = row(14);
-        customRow.setMinimumHeight(dp(64));
-        customRow.setGravity(Gravity.CENTER_VERTICAL);
-        customRow.setBackground(roundBackground(Color.WHITE, Color.rgb(218, 226, 231), 14));
-        customRow.setPadding(dp(16), dp(8), dp(16), dp(8));
-        customRow.addView(text("Use a custom target", 16, Color.rgb(54, 72, 84), true),
-                new LinearLayout.LayoutParams(0, -2, 1));
-        View arrow = onboardingIcon("mdi:chevron-right", "557b91", 28);
-        customRow.addView(arrow, new LinearLayout.LayoutParams(dp(28), dp(28)));
-        page.addView(customRow);
-        customRow.setOnClickListener(v -> showCustomGoalDialog(suggestedGoal));
 
         View spacer = new View(this);
         page.addView(spacer, new LinearLayout.LayoutParams(-1, 0, 1));
-        Button button = onboardingButton("Save and finish", Color.rgb(60, 107, 133), Color.WHITE);
+        Button button = onboardingButton("Save and finish", NAVY, Color.WHITE);
         button.setOnClickListener(v -> {
             int savedGoal = preferences.getInt(ONBOARDING_GOAL_KEY, suggestedGoal);
             int finalGoal = savedGoal < MIN_GOAL || savedGoal > MAX_GOAL ? suggestedGoal : savedGoal;
@@ -455,6 +480,32 @@ public class MainActivity extends AppCompatActivity implements SensorEventListen
                     .putInt("daily_goal", finalGoal)
                     .putBoolean(ONBOARDING_COMPLETED_KEY, true)
                     .apply();
+            java.util.ArrayList<String> chosenGoals = new java.util.ArrayList<>();
+            String selectedGoalsText = preferences.getString("selected_goals", "");
+            if (!selectedGoalsText.isEmpty()) {
+                for (String goalName : selectedGoalsText.split(",")) {
+                    if (!goalName.trim().isEmpty()) chosenGoals.add(goalName.trim());
+                }
+            }
+            if ("app-account".equals(accessToken)) {
+                network.execute(() -> {
+                    try {
+                        SupabaseClient.saveAppOnboarding(userId, finalGoal,
+                                chosenGoals, true);
+                    } catch (Exception error) {
+                        runOnUiThread(() -> toast("Onboarding saved on this device."));
+                    }
+                });
+            } else if (!accessToken.isEmpty()) {
+                network.execute(() -> {
+                    try {
+                        SupabaseClient.saveOnboarding(accessToken, userId, finalGoal,
+                                chosenGoals, true);
+                    } catch (Exception error) {
+                        runOnUiThread(() -> toast("Onboarding saved on this device."));
+                    }
+                });
+            }
             if (!userId.isEmpty()) {
                 currentPage = "Today";
                 showMain();
@@ -490,7 +541,7 @@ public class MainActivity extends AppCompatActivity implements SensorEventListen
                         return;
                     }
                     preferences.edit().putInt(ONBOARDING_GOAL_KEY, customGoal).apply();
-                    showOnboarding(4);
+                    showOnboarding(3);
                 })
                 .show();
     }
@@ -508,22 +559,19 @@ public class MainActivity extends AppCompatActivity implements SensorEventListen
     }
 
     private View onboardingIcon(String iconName, String colorHex, int sizeDp) {
-        FrameLayout container = new FrameLayout(this);
-        TextView fallback = text(iconFallback(iconName), sizeDp / 3, Color.parseColor("#" + colorHex), true);
-        fallback.setGravity(Gravity.CENTER);
-        container.addView(fallback,
-                new FrameLayout.LayoutParams(-1, -1, Gravity.CENTER));
-
-        WebView icon = new WebView(this);
+        ImageView icon = new ImageView(this);
+        icon.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        icon.setAdjustViewBounds(true);
         icon.setBackgroundColor(Color.TRANSPARENT);
-        icon.setVerticalScrollBarEnabled(false);
-        icon.setHorizontalScrollBarEnabled(false);
-        icon.setOverScrollMode(View.OVER_SCROLL_NEVER);
-        icon.getSettings().setLoadsImagesAutomatically(true);
-        icon.getSettings().setJavaScriptEnabled(false);
-        icon.setLayerType(View.LAYER_TYPE_SOFTWARE, null);
-        container.addView(icon,
-                new FrameLayout.LayoutParams(-1, -1, Gravity.CENTER));
+        icon.setLayoutParams(new FrameLayout.LayoutParams(
+                dp(sizeDp), dp(sizeDp), Gravity.CENTER));
+
+        String cacheKey = iconName + ":" + colorHex + ":" + sizeDp;
+        android.graphics.drawable.Drawable cached = onboardingIconCache.get(cacheKey);
+        if (cached != null) {
+            icon.setImageDrawable(cached);
+            return icon;
+        }
 
         network.execute(() -> {
             java.net.HttpURLConnection connection = null;
@@ -539,48 +587,20 @@ public class MainActivity extends AppCompatActivity implements SensorEventListen
                 connection.setRequestProperty("Accept", "image/svg+xml");
                 if (connection.getResponseCode() != java.net.HttpURLConnection.HTTP_OK) return;
 
-                java.util.Scanner scanner =
-                        new java.util.Scanner(connection.getInputStream(), "UTF-8")
-                                .useDelimiter("\\A");
-                String svg = scanner.hasNext() ? scanner.next() : "";
-                scanner.close();
-                if (svg.isEmpty()) return;
-                svg = svg.replace("width=\"" + sizeDp + "\"", "width=\"100%\"")
-                        .replace("height=\"" + sizeDp + "\"", "height=\"100%\"");
-
-                String html = "<html><head><meta name=\"viewport\" "
-                        + "content=\"width=device-width, initial-scale=1.0\"></head>"
-                        + "<body style=\"margin:0;padding:0;width:100%;height:100%;"
-                        + "display:flex;align-items:center;justify-content:center;background:transparent\">"
-                        + svg + "</body></html>";
+                SVG svg = SVG.getFromInputStream(connection.getInputStream());
+                PictureDrawable drawable = new PictureDrawable(
+                        svg.renderToPicture(dp(sizeDp), dp(sizeDp)));
+                drawable.setBounds(0, 0, dp(sizeDp), dp(sizeDp));
+                onboardingIconCache.put(cacheKey, drawable);
                 runOnUiThread(() -> {
-                    fallback.setVisibility(View.GONE);
-                    icon.loadDataWithBaseURL(
-                            "https://api.iconify.design/",
-                            html,
-                            "text/html",
-                            "UTF-8",
-                            null);
+                    if (icon.getParent() != null) icon.setImageDrawable(drawable);
                 });
             } catch (Exception ignored) {
             } finally {
                 if (connection != null) connection.disconnect();
             }
         });
-        return container;
-    }
-
-    private String iconFallback(String iconName) {
-        if (iconName.contains("fire")) return "🔥";
-        if (iconName.contains("run")) return "🏃";
-        if (iconName.contains("calendar")) return "▣";
-        if (iconName.contains("shoe")) return "◉";
-        if (iconName.contains("heart")) return "♥";
-        if (iconName.contains("scale")) return "⚖";
-        if (iconName.contains("motion")) return "◎";
-        if (iconName.contains("bullseye")) return "◎";
-        if (iconName.contains("chevron")) return "›";
-        return "●";
+        return icon;
     }
 
     private void applyCloudData(JSONArray history, int usedRestores) {
@@ -643,7 +663,7 @@ public class MainActivity extends AppCompatActivity implements SensorEventListen
         if ("Today".equals(currentPage) && pageContent != null) {
             runOnUiThread(this::renderPage);
         }
-        if (stepSensor != null && hasActivityPermission()) {
+        if (hasStepSensorAvailable() && hasActivityPermission()) {
             startStepTrackingService();
         }
         if (!userId.isEmpty() && preferences.getBoolean("pending_sync", false)) {
@@ -661,7 +681,6 @@ public class MainActivity extends AppCompatActivity implements SensorEventListen
     @Override
     protected void onDestroy() {
         super.onDestroy();
-        bmiGoalIndicator = null;
         if (preferences != null && stepPreferenceListener != null) {
             preferences.unregisterOnSharedPreferenceChangeListener(stepPreferenceListener);
         }
@@ -733,6 +752,10 @@ public class MainActivity extends AppCompatActivity implements SensorEventListen
                 == PackageManager.PERMISSION_GRANTED;
     }
 
+    private boolean hasStepSensorAvailable() {
+        return stepSensor != null || stepDetector != null;
+    }
+
     private void requestLaunchPermissionsIfNeeded() {
         if (stepSensor == null) return;
 
@@ -757,7 +780,7 @@ public class MainActivity extends AppCompatActivity implements SensorEventListen
     }
 
     private void startStepTrackingService() {
-        if (stepSensor == null || !hasActivityPermission()) return;
+        if (!hasStepSensorAvailable() || !hasActivityPermission()) return;
         Intent intent = new Intent(this, StepTrackingService.class);
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             startForegroundService(intent);
@@ -797,7 +820,7 @@ public class MainActivity extends AppCompatActivity implements SensorEventListen
 
     private void showAuth() {
         root.removeAllViews();
-        root.setBackgroundColor(Color.rgb(244, 245, 250));
+        root.setBackgroundColor(BACKGROUND);
         ScrollView scroll = new ScrollView(this);
         scroll.setFillViewport(true);
         LinearLayout page = column(0);
@@ -809,10 +832,7 @@ public class MainActivity extends AppCompatActivity implements SensorEventListen
         hero.setPadding(dp(24), dp(28), dp(24), dp(48));
         hero.setBackground(authGradient());
 
-        TextView brand = text("SRUN", 15, Color.WHITE, true);
-        brand.setPadding(dp(12), dp(5), dp(12), dp(5));
-        brand.setBackground(roundBackground(Color.rgb(93, 95, 229), Color.rgb(93, 95, 229), 30));
-        hero.addView(brand);
+        hero.addView(brandLogo(), new LinearLayout.LayoutParams(dp(56), dp(56)));
         hero.addView(space(10));
         hero.addView(text(signUpMode ? "Get started free." : "Welcome back.", 30, Color.WHITE, true));
         hero.addView(text(signUpMode
@@ -827,13 +847,13 @@ public class MainActivity extends AppCompatActivity implements SensorEventListen
         form.setElevation(dp(8));
 
         LinearLayout tabs = row(0);
-        tabs.setBackground(roundBackground(Color.rgb(244, 246, 251), Color.rgb(244, 246, 251), 12));
+        tabs.setBackground(roundBackground(SUBTLE_SURFACE, SUBTLE_SURFACE, 12));
         TextView signInTab = text("Sign in", 14,
                 signUpMode ? MUTED : Color.WHITE, true);
         signInTab.setGravity(Gravity.CENTER);
         signInTab.setPadding(dp(8), dp(12), dp(8), dp(12));
         signInTab.setBackground(signUpMode
-                ? null : roundBackground(Color.rgb(96, 82, 220), Color.rgb(96, 82, 220), 10));
+                ? null : roundBackground(NAVY, NAVY, 10));
         signInTab.setOnClickListener(v -> {
             signUpMode = false;
             showAuth();
@@ -843,7 +863,7 @@ public class MainActivity extends AppCompatActivity implements SensorEventListen
         signUpTab.setGravity(Gravity.CENTER);
         signUpTab.setPadding(dp(8), dp(12), dp(8), dp(12));
         signUpTab.setBackground(signUpMode
-                ? roundBackground(Color.rgb(96, 82, 220), Color.rgb(96, 82, 220), 10) : null);
+                ? roundBackground(NAVY, NAVY, 10) : null);
         signUpTab.setOnClickListener(v -> {
             signUpMode = true;
             showAuth();
@@ -854,7 +874,7 @@ public class MainActivity extends AppCompatActivity implements SensorEventListen
         form.addView(space(12));
 
         if (!SupabaseClient.isConfigured()) {
-            LinearLayout offline = card(Color.rgb(255, 248, 220), 12);
+            LinearLayout offline = card(ACCENT_SOFT, 12);
             offline.addView(text("Offline preview mode", 13, NAVY, true));
             offline.addView(text("Add Supabase credentials to enable cloud accounts.", 12, MUTED, false));
             form.addView(offline);
@@ -977,12 +997,25 @@ public class MainActivity extends AppCompatActivity implements SensorEventListen
             height = enteredHeight;
             weight = enteredWeight;
             age = enteredAge;
+            if (signUpMode) {
+                int suggestedGoal = calculateSuggestedStepGoal();
+                int selectedGoal = preferences.getInt(ONBOARDING_GOAL_KEY, suggestedGoal);
+                dailyGoal = selectedGoal < MIN_GOAL || selectedGoal > MAX_GOAL
+                        ? suggestedGoal
+                        : selectedGoal;
+                preferences.edit()
+                        .putInt(ONBOARDING_GOAL_KEY, dailyGoal)
+                        .apply();
+            }
             userId = "local-preview";
             accountCreatedDate = today();
             persistUser();
-            currentPage = "Today";
-            showMain();
-            toast("Offline preview account created. Connect Supabase for cloud accounts.");
+            if (!preferences.getBoolean(ONBOARDING_COMPLETED_KEY, false)) {
+                showOnboarding(0);
+            } else {
+                currentPage = "Today";
+                showMain();
+            }
         }
     }
 
@@ -1001,7 +1034,7 @@ public class MainActivity extends AppCompatActivity implements SensorEventListen
 
     private void showEmailConfirmationCard(String email) {
                 root.removeAllViews();
-                root.setBackgroundColor(Color.rgb(244, 245, 250));
+                root.setBackgroundColor(BACKGROUND);
                 ScrollView scroll = new ScrollView(this);
                 scroll.setFillViewport(true);
 
@@ -1013,7 +1046,7 @@ public class MainActivity extends AppCompatActivity implements SensorEventListen
                 hero.setGravity(Gravity.CENTER);
                 hero.setPadding(dp(24), dp(28), dp(24), dp(48));
                 hero.setBackground(authGradient());
-                hero.addView(text("SRUN", 15, Color.WHITE, true));
+                hero.addView(brandLogo(), new LinearLayout.LayoutParams(dp(56), dp(56)));
                 hero.addView(space(10));
                 hero.addView(text("Account created!", 30, Color.WHITE, true));
                 hero.addView(text("One quick step before you start.", 14, 0xFFF1F3FF, false));
@@ -1027,8 +1060,7 @@ public class MainActivity extends AppCompatActivity implements SensorEventListen
 
                 TextView mailIcon = text("✉", 28, Color.WHITE, true);
                 mailIcon.setGravity(Gravity.CENTER);
-                mailIcon.setBackground(roundBackground(Color.rgb(96, 82, 220),
-                        Color.rgb(96, 82, 220), 32));
+                mailIcon.setBackground(roundBackground(BLUE, BLUE, 32));
                 FrameLayout iconWrap = new FrameLayout(this);
                 iconWrap.setForegroundGravity(Gravity.CENTER);
                 iconWrap.addView(mailIcon, new FrameLayout.LayoutParams(dp(64), dp(64), Gravity.CENTER));
@@ -1063,6 +1095,13 @@ public class MainActivity extends AppCompatActivity implements SensorEventListen
         height = enteredHeight;
         weight = enteredWeight;
         age = enteredAge;
+        if (newAccount) {
+            int suggestedGoal = calculateSuggestedStepGoal();
+            int selectedGoal = preferences.getInt(ONBOARDING_GOAL_KEY, suggestedGoal);
+            dailyGoal = selectedGoal < MIN_GOAL || selectedGoal > MAX_GOAL
+                    ? suggestedGoal
+                    : selectedGoal;
+        }
         if (result.createdDate != null && !result.createdDate.isEmpty()) {
             accountCreatedDate = result.createdDate;
         } else if (newAccount || accountCreatedDate.isEmpty()) {
@@ -1072,7 +1111,11 @@ public class MainActivity extends AppCompatActivity implements SensorEventListen
         if (!newAccount) applyCloudData(history, usedRestores);
         persistUser();
         if ("app-account".equals(accessToken)) {
-            showMain();
+            if (preferences.getBoolean(ONBOARDING_COMPLETED_KEY, false)) {
+                showMain();
+            } else {
+                showOnboarding(0);
+            }
             return;
         }
         network.execute(() -> {
@@ -1085,7 +1128,11 @@ public class MainActivity extends AppCompatActivity implements SensorEventListen
                 runOnUiThread(() -> toast("Signed in, but profile sync failed: " + e.getMessage()));
             }
         });
-        showMain();
+        if (preferences.getBoolean(ONBOARDING_COMPLETED_KEY, false)) {
+            showMain();
+        } else {
+            showOnboarding(0);
+        }
     }
 
     private void persistUser() {
@@ -1099,8 +1146,12 @@ public class MainActivity extends AppCompatActivity implements SensorEventListen
     }
 
     private void showMain() {
+        showMain(0);
+    }
+
+    private void showMain(int scrollY) {
         root.removeAllViews();
-        root.setBackgroundColor(Color.rgb(244, 245, 250));
+        root.setBackgroundColor(BACKGROUND);
         LinearLayout shell = column(0);
         root.addView(shell, new FrameLayout.LayoutParams(-1, -1));
 
@@ -1112,6 +1163,7 @@ public class MainActivity extends AppCompatActivity implements SensorEventListen
         shell.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
         renderPage();
         shell.addView(navBar());
+        scroll.post(() -> scroll.scrollTo(0, scrollY));
     }
 
     private void renderPage() {
@@ -1164,14 +1216,14 @@ public class MainActivity extends AppCompatActivity implements SensorEventListen
         stats.addView(statCard("↻", "Restores left", restoresLeft() + " of 3", LAVENDER), new LinearLayout.LayoutParams(0, -2, 1));
         pageContent.addView(stats);
 
-        if (stepSensor == null || !hasActivityPermission()) {
+        if (!hasStepSensorAvailable() || !hasActivityPermission()) {
             LinearLayout sensorCard = card(SURFACE, 16);
-            sensorCard.addView(text(stepSensor == null ? "Step sensor unavailable" : "Turn on step tracking",
+            sensorCard.addView(text(!hasStepSensorAvailable() ? "Step sensor unavailable" : "Turn on step tracking",
                     17, INK, true));
-            sensorCard.addView(text(stepSensor == null
+            sensorCard.addView(text(!hasStepSensorAvailable()
                     ? "This phone does not report a step-counter sensor."
                     : "Allow physical activity access so SRUN can count your steps.", 13, MUTED, false));
-            if (stepSensor != null) {
+            if (hasStepSensorAvailable()) {
                 Button allow = button("Enable step tracking", 0, Color.WHITE);
                 allow.setBackground(authGradient());
                 sensorCard.addView(allow);
@@ -1248,7 +1300,7 @@ public class MainActivity extends AppCompatActivity implements SensorEventListen
         TextView avatar = text(userName.isEmpty() ? "S" : userName.substring(0, 1).toUpperCase(Locale.US),
                 22, Color.WHITE, true);
         avatar.setGravity(Gravity.CENTER);
-        avatar.setBackground(roundBackground(Color.rgb(96, 82, 220), Color.rgb(96, 82, 220), 40));
+        avatar.setBackground(roundBackground(BLUE, BLUE, 40));
         avatar.setWidth(dp(64));
         avatar.setHeight(dp(64));
         card.addView(avatar);
@@ -1273,8 +1325,13 @@ public class MainActivity extends AppCompatActivity implements SensorEventListen
         profileGoalInput = field(String.valueOf(dailyGoal), InputType.TYPE_CLASS_NUMBER);
         profileGoalInput.setEnabled(false);
         card.addView(labeledField("Daily step goal", profileGoalInput));
+        String selectedGoalsText = preferences.getString("selected_goals", "");
+        if (!selectedGoalsText.isEmpty()) {
+            card.addView(text("Goals: " + selectedGoalsText.replace(",", " • "),
+                    12, MUTED, false));
+        }
 
-        LinearLayout suggestion = card(Color.rgb(240, 246, 242), 14);
+        LinearLayout suggestion = card(ACCENT_SOFT, 14);
         suggestion.setElevation(0);
         int suggestedGoal = calculateSuggestedStepGoal();
         suggestion.addView(text("Personalized suggestion", 12, GREEN, true));
@@ -1365,6 +1422,36 @@ public class MainActivity extends AppCompatActivity implements SensorEventListen
                 : "Offline preview — add Supabase credentials to sync", 12, MUTED, false));
         pageContent.addView(card);
 
+        LinearLayout appearance = card(SURFACE, 18);
+        appearance.setElevation(dp(4));
+        LinearLayout setting = row(12);
+        setting.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout description = column(4);
+        description.addView(text("Dark mode", 17, INK, true));
+        description.addView(text("Use a darker color scheme throughout the app.",
+                13, MUTED, false));
+        setting.addView(description, new LinearLayout.LayoutParams(0, -2, 1));
+        Switch darkModeSwitch = new Switch(this);
+        darkModeSwitch.setChecked(darkMode);
+        darkModeSwitch.setContentDescription("Dark mode");
+        darkModeSwitch.setThumbTintList(
+                android.content.res.ColorStateList.valueOf(BLUE));
+        darkModeSwitch.setTrackTintList(
+                android.content.res.ColorStateList.valueOf(SUBTLE_SURFACE));
+        setting.addView(darkModeSwitch);
+        appearance.addView(setting);
+        pageContent.addView(appearance);
+
+        darkModeSwitch.setOnCheckedChangeListener((buttonView, enabled) -> {
+            if (darkMode == enabled) return;
+            int scrollY = ((ScrollView) pageContent.getParent()).getScrollY();
+            darkMode = enabled;
+            preferences.edit().putBoolean(DARK_MODE_KEY, enabled).apply();
+            applyThemePalette();
+            updateSystemBarAppearance();
+            showMain(scrollY);
+        });
+
         LinearLayout bmiCard = card(SURFACE, 18);
         bmiCard.setElevation(dp(5));
         bmiCard.addView(text("BMI check", 20, INK, true));
@@ -1375,6 +1462,7 @@ public class MainActivity extends AppCompatActivity implements SensorEventListen
         EditText bmiWeight = field(String.valueOf(weight), InputType.TYPE_CLASS_NUMBER);
         for (EditText bmiField : new EditText[]{bmiHeight, bmiWeight}) {
             bmiField.setImeOptions(EditorInfo.IME_ACTION_NEXT);
+            bmiField.setImeActionLabel("Next", EditorInfo.IME_ACTION_NEXT);
             bmiField.setOnFocusChangeListener((v, hasFocus) -> {
                 if (hasFocus) scrollFieldIntoView(v);
             });
@@ -1385,6 +1473,20 @@ public class MainActivity extends AppCompatActivity implements SensorEventListen
                 new LinearLayout.LayoutParams(0, -2, 1));
         EditText bmiAge = field(String.valueOf(age), InputType.TYPE_CLASS_NUMBER);
         bmiAge.setImeOptions(EditorInfo.IME_ACTION_DONE);
+        bmiHeight.setOnEditorActionListener((v, actionId, event) -> {
+            bmiWeight.requestFocus();
+            bmiWeight.setSelection(bmiWeight.getText().length());
+            return true;
+        });
+        bmiWeight.setOnEditorActionListener((v, actionId, event) -> {
+            bmiAge.requestFocus();
+            bmiAge.setSelection(bmiAge.getText().length());
+            return true;
+        });
+        bmiAge.setOnEditorActionListener((v, actionId, event) -> {
+            hideKeyboard(v);
+            return true;
+        });
         bmiAge.setOnFocusChangeListener((v, hasFocus) -> {
             if (hasFocus) scrollFieldIntoView(v);
         });
@@ -1395,9 +1497,6 @@ public class MainActivity extends AppCompatActivity implements SensorEventListen
         TextView bmiResult = text("", 15, INK, true);
         updateBmiCard(bmiResult);
         bmiCard.addView(bmiResult);
-        bmiGoalIndicator = text("", 13, INK, true);
-        setGoalIndicator(bmiGoalIndicator);
-        bmiCard.addView(bmiGoalIndicator);
 
         Button calculateBmi = button("Calculate BMI", 0, Color.WHITE);
         calculateBmi.setBackground(authGradient());
@@ -1420,7 +1519,6 @@ public class MainActivity extends AppCompatActivity implements SensorEventListen
             age = enteredAge;
             persistUser();
             updateBmiCard(bmiResult, enteredHeight, enteredWeight);
-            setGoalIndicator(bmiGoalIndicator);
         });
         pageContent.addView(bmiCard);
 
@@ -1429,7 +1527,7 @@ public class MainActivity extends AppCompatActivity implements SensorEventListen
         sensorCard.addView(text("Device permissions", 20, INK, true));
         sensorCard.addView(text("Step counter sensor", 13, MUTED, true));
 
-        boolean sensorAvailable = stepSensor != null;
+        boolean sensorAvailable = hasStepSensorAvailable();
         boolean sensorGranted = hasActivityPermission();
         int sensorStatusColor = sensorAvailable && sensorGranted ? GREEN : CORAL;
         TextView sensorStatus = text(sensorAvailable
@@ -1488,8 +1586,7 @@ public class MainActivity extends AppCompatActivity implements SensorEventListen
 
         LinearLayout actions = row(10);
         Button cancel = button("Cancel", 0, INK);
-        cancel.setBackground(roundBackground(Color.rgb(238, 240, 247),
-                Color.rgb(238, 240, 247), 12));
+        cancel.setBackground(roundBackground(SUBTLE_SURFACE, SUBTLE_SURFACE, 12));
         Button confirm = button("Sign out", 0, Color.WHITE);
         confirm.setBackground(authGradient());
         actions.addView(cancel, new LinearLayout.LayoutParams(0, dp(50), 1));
@@ -1811,7 +1908,7 @@ public class MainActivity extends AppCompatActivity implements SensorEventListen
             barColumn.addView(value);
             View bar = new View(this);
             int barHeight = count == 0 ? 8 : dp(Math.max(14, (int) (75f * Math.min(count, dailyGoal) / dailyGoal)));
-            bar.setBackgroundColor(count >= dailyGoal ? GREEN : (count > 0 ? YELLOW : 0xFFE4E7F1));
+            bar.setBackgroundColor(count >= dailyGoal ? GREEN : (count > 0 ? YELLOW : OUTLINE));
             barColumn.addView(bar, new LinearLayout.LayoutParams(dp(26), barHeight));
             TextView day = text(dayNames[i], 10, i == todayIndex ? BLUE : MUTED, i == todayIndex);
             day.setGravity(Gravity.CENTER);
@@ -1823,13 +1920,13 @@ public class MainActivity extends AppCompatActivity implements SensorEventListen
 
     private View navBar() {
         FrameLayout wrapper = new FrameLayout(this);
-        wrapper.setBackgroundColor(Color.rgb(244, 245, 250));
+        wrapper.setBackgroundColor(BACKGROUND);
         wrapper.setPadding(dp(14), dp(6), dp(14), dp(8));
 
         LinearLayout bar = new LinearLayout(this);
         bar.setOrientation(LinearLayout.HORIZONTAL);
         bar.setGravity(Gravity.CENTER);
-        bar.setBackground(roundBackground(Color.WHITE, Color.rgb(232, 234, 244), 24));
+        bar.setBackground(roundBackground(SURFACE, OUTLINE, 24));
         bar.setElevation(dp(10));
         bar.setPadding(dp(6), dp(6), dp(6), dp(6));
         String[] items = {"Today", "History", "Restore", "Profile"};
@@ -1846,8 +1943,7 @@ public class MainActivity extends AppCompatActivity implements SensorEventListen
             nav.setGravity(Gravity.CENTER);
             nav.setPadding(dp(4), dp(7), dp(4), dp(7));
             if (active) {
-                nav.setBackground(roundBackground(Color.rgb(96, 82, 220),
-                        Color.rgb(96, 82, 220), 16));
+                nav.setBackground(roundBackground(NAVY, NAVY, 16));
                 nav.animate().cancel();
                 nav.setScaleX(0.96f);
                 nav.setScaleY(0.96f);
@@ -1921,9 +2017,7 @@ public class MainActivity extends AppCompatActivity implements SensorEventListen
 
     private LinearLayout pageHeader(String title, String subtitle) {
         LinearLayout header = column(4);
-        TextView brand = text("SRUN", 12, Color.rgb(96, 82, 220), true);
-        brand.setPadding(0, 0, 0, dp(4));
-        header.addView(brand);
+        header.addView(brandLogo(), new LinearLayout.LayoutParams(dp(34), dp(34)));
         header.addView(text(title, 29, INK, true));
         header.addView(text(subtitle, 14, MUTED, false));
         header.setPadding(0, 0, 0, dp(4));
@@ -1947,7 +2041,7 @@ public class MainActivity extends AppCompatActivity implements SensorEventListen
         passwordRow.addView(passwordField,
                 new FrameLayout.LayoutParams(-1, -2, Gravity.CENTER_VERTICAL));
 
-        TextView toggle = text("SHOW", 12, Color.rgb(96, 82, 220), true);
+        TextView toggle = text("SHOW", 12, BLUE, true);
         toggle.setPadding(dp(12), dp(10), dp(12), dp(10));
         FrameLayout.LayoutParams toggleParams =
                 new FrameLayout.LayoutParams(-2, -2, Gravity.END | Gravity.CENTER_VERTICAL);
@@ -1972,11 +2066,11 @@ public class MainActivity extends AppCompatActivity implements SensorEventListen
         edit.setSingleLine(true);
         edit.setTextSize(14);
         edit.setTextColor(INK);
-        edit.setHintTextColor(0xFF8992A8);
+        edit.setHintTextColor(MUTED);
         edit.setHint(hint);
         edit.setInputType(inputType);
         edit.setPadding(dp(13), dp(10), dp(13), dp(10));
-        edit.setBackground(roundBackground(SURFACE, 0xFFD8DCE7, 12));
+        edit.setBackground(roundBackground(SURFACE, OUTLINE, 12));
         return edit;
     }
 
@@ -1989,10 +2083,11 @@ public class MainActivity extends AppCompatActivity implements SensorEventListen
     private LinearLayout card(int color, int padding) {
         LinearLayout card = column(10);
         card.setPadding(dp(padding), dp(padding), dp(padding), dp(padding));
+        int fill = color == Color.WHITE || color == SURFACE ? SURFACE : color;
         int stroke = color == Color.TRANSPARENT
                 ? 0x00000000
-                : (color == SURFACE ? 0xFFDFE4EB : 0x33FFFFFF);
-        card.setBackground(roundBackground(color, stroke, 18));
+                : (fill == SURFACE ? OUTLINE : 0x33FFFFFF);
+        card.setBackground(roundBackground(fill, stroke, 18));
         card.setElevation(dp(5));
         card.setClipToOutline(true);
         card.setOnHoverListener((view, event) -> {
@@ -2045,6 +2140,14 @@ public class MainActivity extends AppCompatActivity implements SensorEventListen
         return text;
     }
 
+    private ImageView brandLogo() {
+        ImageView logo = new ImageView(this);
+        logo.setImageResource(R.drawable.srun_runner_logo);
+        logo.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        logo.setBackground(roundBackground(Color.WHITE, Color.WHITE, 8));
+        return logo;
+    }
+
     private Button button(String label, int background, int foreground) {
         Button button = new Button(this);
         button.setText(label);
@@ -2068,7 +2171,7 @@ public class MainActivity extends AppCompatActivity implements SensorEventListen
         android.graphics.drawable.GradientDrawable drawable =
                 new android.graphics.drawable.GradientDrawable(
                         android.graphics.drawable.GradientDrawable.Orientation.TL_BR,
-                        new int[]{Color.rgb(76, 95, 226), Color.rgb(126, 74, 229)});
+                        new int[]{NAVY, ORANGE});
         drawable.setCornerRadius(dp(24));
         return drawable;
     }
@@ -2158,7 +2261,7 @@ public class MainActivity extends AppCompatActivity implements SensorEventListen
         int categoryColor;
         if (bmi < 18.5) {
             category = "Underweight";
-            categoryColor = Color.rgb(75, 145, 230);
+            categoryColor = BLUE;
         } else if (bmi < 25.0) {
             category = "Healthy range";
             categoryColor = GREEN;
@@ -2185,7 +2288,7 @@ public class MainActivity extends AppCompatActivity implements SensorEventListen
         int categoryColor;
         if (bmi < 18.5) {
             category = "Underweight";
-            categoryColor = Color.rgb(75, 145, 230);
+            categoryColor = BLUE;
         } else if (bmi < 25.0) {
             category = "Healthy range";
             categoryColor = GREEN;
@@ -2321,11 +2424,27 @@ public class MainActivity extends AppCompatActivity implements SensorEventListen
 
     private void scrollFieldIntoView(View field) {
         field.postDelayed(() -> {
+            if (field == null || field.getParent() == null) return;
             View parent = (View) field.getParent();
             while (parent != null) {
                 if (parent instanceof ScrollView) {
-                    ((ScrollView) parent).smoothScrollTo(
-                            0, Math.max(0, field.getBottom() - ((ScrollView) parent).getHeight() + dp(24)));
+                    ScrollView scroll = (ScrollView) parent;
+                    int[] fieldLocation = new int[2];
+                    int[] scrollLocation = new int[2];
+                    field.getLocationOnScreen(fieldLocation);
+                    scroll.getLocationOnScreen(scrollLocation);
+                    int fieldTop = fieldLocation[1] - scrollLocation[1] + scroll.getScrollY();
+                    int fieldBottom = fieldTop + field.getHeight();
+                    int visibleTop = scroll.getScrollY();
+                    int visibleBottom = visibleTop + scroll.getHeight();
+                    int targetY = visibleTop;
+                    if (fieldBottom > visibleBottom - dp(80)) {
+                        targetY = fieldBottom - scroll.getHeight() + dp(80);
+                    } else if (fieldTop < visibleTop + dp(80)) {
+                        targetY = fieldTop - dp(80);
+                    }
+                    targetY = Math.max(0, targetY);
+                    scroll.smoothScrollTo(0, targetY);
                     break;
                 }
                 parent = parent.getParent() instanceof View

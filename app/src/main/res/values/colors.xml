@@ -2,5 +2,8 @@
 <resources>
     <color name="black">#FF000000</color>
     <color name="white">#FFFFFFFF</color>
-    <color name="srun_launcher_background">#FF1A2A5B</color>
+    <color name="srun_launcher_background">#FFFFFFFF</color>
+    <color name="srun_navy">#26358F</color>
+    <color name="srun_cyan">#00A9DF</color>
+    <color name="srun_red">#E7443E</color>
 </resources>

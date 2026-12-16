@@ -69,17 +69,21 @@ public class StepTrackingService extends Service implements SensorEventListener 
         int steps = preferences.getInt(dayKey(today()), 0);
         startForeground(NOTIFICATION_ID, buildNotification(steps));
 
-        if (stepSensor != null && sensorManager != null) {
+        if (sensorManager != null) {
+            sensorManager.unregisterListener(this);
+        }
+
+        if (stepDetector != null && sensorManager != null) {
+            sensorManager.registerListener(
+                    this, stepDetector, SensorManager.SENSOR_DELAY_FASTEST);
+            preferences.edit()
+                    .putString("step_sensor_status", "Listening to step detector")
+                    .apply();
+        } else if (stepSensor != null && sensorManager != null) {
             sensorManager.registerListener(
                     this, stepSensor, SensorManager.SENSOR_DELAY_NORMAL);
             preferences.edit()
                     .putString("step_sensor_status", "Listening to step counter")
-                    .apply();
-        } else if (stepDetector != null && sensorManager != null) {
-            sensorManager.registerListener(
-                    this, stepDetector, SensorManager.SENSOR_DELAY_NORMAL);
-            preferences.edit()
-                    .putString("step_sensor_status", "Listening to step detector")
                     .apply();
         } else {
             preferences.edit()

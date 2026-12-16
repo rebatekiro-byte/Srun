@@ -121,6 +121,17 @@ final class SupabaseClient {
         request("POST", "/rest/v1/rpc/update_app_profile", body, null, null);
     }
 
+    static void saveAppOnboarding(String userId, int dailyGoal,
+                                  java.util.ArrayList<String> selectedGoals,
+                                  boolean completed) throws Exception {
+        JSONObject body = new JSONObject();
+        body.put("account_id", userId);
+        body.put("account_daily_goal", dailyGoal);
+        body.put("account_selected_goals", new JSONArray(selectedGoals));
+        body.put("account_onboarding_completed", completed);
+        request("POST", "/rest/v1/rpc/save_app_onboarding", body, null, null);
+    }
+
     private static AuthResult authenticate(String path, JSONObject body) throws Exception {
         JSONObject response = request("POST", path, body, null, null);
         String token = response.optString("access_token", "");
@@ -140,6 +151,18 @@ final class SupabaseClient {
         profile.put("height_cm", height);
         profile.put("weight_kg", weight);
         profile.put("age", age);
+        request("POST", "/rest/v1/profiles?on_conflict=id", profile, token,
+                "resolution=merge-duplicates,return=minimal");
+    }
+
+    static void saveOnboarding(String token, String userId, int dailyGoal,
+                               java.util.ArrayList<String> selectedGoals,
+                               boolean completed) throws Exception {
+        JSONObject profile = new JSONObject();
+        profile.put("id", userId);
+        profile.put("daily_goal", dailyGoal);
+        profile.put("selected_goals", new JSONArray(selectedGoals));
+        profile.put("onboarding_completed", completed);
         request("POST", "/rest/v1/profiles?on_conflict=id", profile, token,
                 "resolution=merge-duplicates,return=minimal");
     }

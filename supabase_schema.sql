@@ -1,12 +1,20 @@
 -- Paste this entire script into Supabase Dashboard > SQL Editor > New query.
 create extension if not exists pgcrypto;
 
+alter table public.profiles
+  add column if not exists daily_goal integer check (daily_goal between 100 and 100000),
+  add column if not exists selected_goals text[] not null default '{}'::text[],
+  add column if not exists onboarding_completed boolean not null default false;
+
 create table if not exists public.profiles (
   id uuid primary key references auth.users (id) on delete cascade,
   full_name text not null default '',
   height_cm integer check (height_cm between 50 and 260),
   weight_kg integer check (weight_kg between 10 and 500),
   age integer check (age between 5 and 120),
+  daily_goal integer check (daily_goal between 100 and 100000),
+  selected_goals text[] not null default '{}'::text[],
+  onboarding_completed boolean not null default false,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()
 );
@@ -165,12 +173,18 @@ create table if not exists public.app_users (
   height_cm integer check (height_cm between 50 and 260),
   weight_kg integer check (weight_kg between 10 and 500),
   age integer check (age between 5 and 120),
+  daily_goal integer check (daily_goal between 100 and 100000),
+  selected_goals text[] not null default '{}'::text[],
+  onboarding_completed boolean not null default false,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()
 );
 
 alter table public.app_users
-  add column if not exists age integer check (age between 5 and 120);
+  add column if not exists age integer check (age between 5 and 120),
+  add column if not exists daily_goal integer check (daily_goal between 100 and 100000),
+  add column if not exists selected_goals text[] not null default '{}'::text[],
+  add column if not exists onboarding_completed boolean not null default false;
 
 create unique index if not exists app_users_email_lower_idx
   on public.app_users (lower(email));
@@ -315,6 +329,34 @@ $$;
 
 revoke all on function public.update_app_profile(uuid, integer, integer, integer) from public;
 grant execute on function public.update_app_profile(uuid, integer, integer, integer) to anon, authenticated;
+
+create or replace function public.save_app_onboarding(
+  account_id uuid,
+  account_daily_goal integer,
+  account_selected_goals text[],
+  account_onboarding_completed boolean
+)
+returns void
+language plpgsql
+security definer
+set search_path = ''
+as $$
+begin
+  if account_daily_goal not between 100 and 100000 then
+    raise exception 'Enter a valid daily step goal.';
+  end if;
+
+  update public.app_users
+  set daily_goal = account_daily_goal,
+      selected_goals = coalesce(account_selected_goals, '{}'::text[]),
+      onboarding_completed = account_onboarding_completed,
+      updated_at = now()
+  where id = account_id;
+end;
+$$;
+
+revoke all on function public.save_app_onboarding(uuid, integer, text[], boolean) from public;
+grant execute on function public.save_app_onboarding(uuid, integer, text[], boolean) to anon, authenticated;
 
 create table if not exists public.app_daily_steps (
   account_id uuid not null references public.app_users(id) on delete cascade,
