@@ -1885,11 +1885,20 @@ public class MainActivity extends AppCompatActivity implements SensorEventListen
         card.setOrientation(LinearLayout.HORIZONTAL);
         card.setGravity(Gravity.BOTTOM);
         String[] dayNames = {"Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"};
+        String[] dates = new String[7];
+        int[] counts = new int[7];
         Calendar calendar = Calendar.getInstance();
         int todayIndex = calendar.get(Calendar.DAY_OF_WEEK) - 1;
+        int maxCount = 0;
         for (int i = 0; i < 7; i++) {
-            int offset = i - todayIndex;
-            String date = dateOffset(offset);
+            dates[i] = dateOffset(i - todayIndex);
+            if (!dateBeforeCreation(dates[i])) {
+                counts[i] = preferences.getInt(dayKey(dates[i]), 0);
+                maxCount = Math.max(maxCount, counts[i]);
+            }
+        }
+        for (int i = 0; i < 7; i++) {
+            String date = dates[i];
             if (dateBeforeCreation(date)) {
                 LinearLayout placeholder = column(8);
                 placeholder.setGravity(Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
@@ -1900,15 +1909,20 @@ public class MainActivity extends AppCompatActivity implements SensorEventListen
                 card.addView(placeholder, new LinearLayout.LayoutParams(0, dp(120), 1));
                 continue;
             }
-            int count = preferences.getInt(dayKey(date), 0);
+            int count = counts[i];
             LinearLayout barColumn = column(8);
             barColumn.setGravity(Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
             TextView value = text(count == 0 ? "" : formatSteps(count), 9, MUTED, false);
             value.setGravity(Gravity.CENTER);
             barColumn.addView(value);
             View bar = new View(this);
-            int barHeight = count == 0 ? 8 : dp(Math.max(14, (int) (75f * Math.min(count, dailyGoal) / dailyGoal)));
-            bar.setBackgroundColor(count >= dailyGoal ? GREEN : (count > 0 ? YELLOW : OUTLINE));
+            int barHeight = count == 0 ? dp(8)
+                    : dp(12 + Math.round(64f * count / maxCount));
+            int barColor = count == 0 ? OUTLINE
+                    : count >= dailyGoal ? Color.rgb(46, 176, 120)
+                    : count >= dailyGoal / 2f ? Color.rgb(243, 166, 54)
+                    : Color.rgb(239, 99, 86);
+            bar.setBackgroundColor(barColor);
             barColumn.addView(bar, new LinearLayout.LayoutParams(dp(26), barHeight));
             TextView day = text(dayNames[i], 10, i == todayIndex ? BLUE : MUTED, i == todayIndex);
             day.setGravity(Gravity.CENTER);
@@ -2017,7 +2031,9 @@ public class MainActivity extends AppCompatActivity implements SensorEventListen
 
     private LinearLayout pageHeader(String title, String subtitle) {
         LinearLayout header = column(4);
-        header.addView(brandLogo(), new LinearLayout.LayoutParams(dp(34), dp(34)));
+        TextView wordmark = text("Srun", 24, INK, true);
+        wordmark.setGravity(Gravity.CENTER_VERTICAL);
+        header.addView(wordmark, new LinearLayout.LayoutParams(-2, dp(34)));
         header.addView(text(title, 29, INK, true));
         header.addView(text(subtitle, 14, MUTED, false));
         header.setPadding(0, 0, 0, dp(4));
