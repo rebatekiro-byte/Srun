@@ -832,8 +832,6 @@ public class MainActivity extends AppCompatActivity implements SensorEventListen
         hero.setPadding(dp(24), dp(28), dp(24), dp(48));
         hero.setBackground(authGradient());
 
-        hero.addView(brandLogo(), new LinearLayout.LayoutParams(dp(56), dp(56)));
-        hero.addView(space(10));
         hero.addView(text(signUpMode ? "Get started free." : "Welcome back.", 30, Color.WHITE, true));
         hero.addView(text(signUpMode
                 ? "Build a walking habit. Keep tomorrow in reach."
@@ -2031,9 +2029,6 @@ public class MainActivity extends AppCompatActivity implements SensorEventListen
 
     private LinearLayout pageHeader(String title, String subtitle) {
         LinearLayout header = column(4);
-        TextView wordmark = text("Srun", 24, INK, true);
-        wordmark.setGravity(Gravity.CENTER_VERTICAL);
-        header.addView(wordmark, new LinearLayout.LayoutParams(-2, dp(34)));
         header.addView(text(title, 29, INK, true));
         header.addView(text(subtitle, 14, MUTED, false));
         header.setPadding(0, 0, 0, dp(4));
